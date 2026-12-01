@@ -22,8 +22,14 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go mod tidy
-      - name: Report formatting differences
-        run: gofmt -l .
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            printf 'Run go fmt ./... on:\n%s\n' "$files"
+            exit 1
+          fi
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./...
