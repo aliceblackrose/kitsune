@@ -38,6 +38,8 @@ The original `go run ./cmd/kitsune` entry point also works.
 
 ## Development
 
+Git attributes enforce LF line endings for Go source on all platforms, including Windows. CI checks formatting without rewriting files.
+
 ```sh
 go fmt ./...
 go vet ./...

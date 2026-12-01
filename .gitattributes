@@ -1,0 +1,11 @@
+# Keep text files in LF format on every platform, regardless of core.autocrlf.
+* text=auto eol=lf
+
+# Go tooling expects canonical LF source and module metadata.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+
+# Windows command scripts use CRLF when checked out.
+*.bat text eol=crlf
+*.cmd text eol=crlf
