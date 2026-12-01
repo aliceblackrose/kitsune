@@ -104,13 +104,25 @@ func argumentOptions(args []command.Argument) []*discordgo.ApplicationCommandOpt
 			kind = discordgo.ApplicationCommandOptionInteger
 		case command.Boolean:
 			kind = discordgo.ApplicationCommandOptionBoolean
+		case command.Number:
+			kind = discordgo.ApplicationCommandOptionNumber
+		case command.User:
+			kind = discordgo.ApplicationCommandOptionUser
+		case command.Channel:
+			kind = discordgo.ApplicationCommandOptionChannel
+		case command.Role:
+			kind = discordgo.ApplicationCommandOptionRole
+		case command.Mentionable:
+			kind = discordgo.ApplicationCommandOptionMentionable
+		case command.Attachment:
+			kind = discordgo.ApplicationCommandOptionAttachment
 		}
 
 		options = append(options, &discordgo.ApplicationCommandOption{
 			Name:         arg.Name,
 			Description:  arg.Description,
 			Type:         kind,
-			Required:     true,
+			Required:     !arg.Optional,
 			Autocomplete: arg.HasSuggestions(),
 		})
 	}

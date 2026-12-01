@@ -28,13 +28,14 @@ func (a Adapter) Handle(s *discordgo.Session, i *discordgo.InteractionCreate) {
 
 	path, raw, focused := decode(data)
 	inv := invocation(i, path)
+	ctx := withResolved(a.context(), data.Resolved)
 
 	if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
-		a.autocomplete(s, i, inv, focused, raw[focused])
+		a.autocomplete(ctx, s, i, inv, focused, raw[focused])
 		return
 	}
 
-	a.execute(s, i, inv, raw)
+	a.execute(ctx, s, i, inv, raw)
 }
 
 func invocation(i *discordgo.InteractionCreate, path string) command.Invocation {
@@ -87,8 +88,8 @@ func decode(data discordgo.ApplicationCommandInteractionData) (string, map[strin
 	return path, raw, focused
 }
 
-func (a Adapter) autocomplete(s *discordgo.Session, i *discordgo.InteractionCreate, inv command.Invocation, name, prefix string) {
-	ctx, cancel := context.WithTimeout(a.context(), autocompleteTimeout)
+func (a Adapter) autocomplete(parent context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, inv command.Invocation, name, prefix string) {
+	ctx, cancel := context.WithTimeout(parent, autocompleteTimeout)
 	defer cancel()
 
 	choices := make([]*discordgo.ApplicationCommandOptionChoice, 0)
@@ -108,7 +109,7 @@ func (a Adapter) autocomplete(s *discordgo.Session, i *discordgo.InteractionCrea
 	}
 }
 
-func (a Adapter) execute(s *discordgo.Session, i *discordgo.InteractionCreate, inv command.Invocation, raw map[string]string) {
+func (a Adapter) execute(parent context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, inv command.Invocation, raw map[string]string) {
 	// Acknowledge promptly before invoking application code.
 	response := &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,

@@ -13,6 +13,12 @@ const (
 	String Kind = iota + 1
 	Integer
 	Boolean
+	Number
+	User
+	Channel
+	Role
+	Mentionable
+	Attachment
 )
 
 var (
@@ -21,7 +27,7 @@ var (
 	ErrInvalid  = errors.New("invalid arguments")
 )
 
-// Argument describes a required, named input.
+// Argument describes a named input. Arguments are required unless Optional is set.
 type Argument struct {
 	Name        string
 	Description string
@@ -30,9 +36,22 @@ type Argument struct {
 	// Type optionally supplies custom parsing. Kind may be omitted when Type is set.
 	Type ArgumentType
 
+	// Optional permits omission. A default is raw input and is parsed on invocation.
+	Optional     bool
+	HasDefault   bool
+	DefaultValue string
+
 	// Suggest overrides type-level autocomplete. It must be safe for concurrent use.
 	Suggest func(context.Context, Invocation, string) []string
 }
+
+// UserID, ChannelID, RoleID, MentionableID and AttachmentID are distinct
+// snowflake references. The Discord adapter exposes resolved objects separately.
+type UserID string
+type ChannelID string
+type RoleID string
+type MentionableID string
+type AttachmentID string
 
 // Invocation contains the caller's identity and validated command arguments.
 type Invocation struct {

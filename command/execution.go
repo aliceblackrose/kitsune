@@ -60,13 +60,14 @@ func (k *Kernel) ExecuteText(ctx context.Context, inv Invocation, input string) 
 		if !permitted(d, inv) {
 			return "", ErrDenied
 		}
-		if len(tokens)-i-1 != len(d.Arguments) {
+		provided := tokens[i+1:]
+		if len(provided) > len(d.Arguments) {
 			return "", ErrInvalid
 		}
 
 		raw := make(map[string]string, len(d.Arguments))
-		for j, arg := range d.Arguments {
-			raw[arg.Name] = tokens[i+1+j]
+		for j, value := range provided {
+			raw[d.Arguments[j].Name] = value
 		}
 
 		inv.Path = d.Path

@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Builder is an immutable, fluent description of a literal or required argument
+// Builder is an immutable, fluent description of a literal or argument
 // node. Each fluent method returns a new builder; retain the returned value.
 // Builders can be reused across command trees without sharing mutable metadata.
 type Builder struct {
@@ -16,6 +16,10 @@ type Builder struct {
 	isArgument  bool
 	kind        Kind
 	argType     ArgumentType
+	optional    bool
+	hasDefault  bool
+	defaultRaw  string
+	defaultErr  error
 	permissions uint64
 	middleware  []Middleware
 	suggest     func(context.Context, Invocation, string) []string
@@ -37,6 +41,35 @@ func RequiredArgument(name string, kind Kind) *Builder {
 // CustomArgument creates a required node using a reusable custom argument type.
 func CustomArgument(name string, typ ArgumentType) *Builder {
 	return &Builder{name: name, isArgument: true, kind: typ.InputKind(), argType: typ}
+}
+
+// OptionalArgument creates an omittable node using a built-in input kind.
+func OptionalArgument(name string, kind Kind) *Builder {
+	return RequiredArgument(name, kind).Optional()
+}
+
+// OptionalCustomArgument creates an omittable node using a custom type.
+func OptionalCustomArgument(name string, typ ArgumentType) *Builder {
+	return CustomArgument(name, typ).Optional()
+}
+
+// Optional marks an argument as omittable. An omitted argument without a
+// default is absent from Invocation.Values.
+func (b *Builder) Optional() *Builder {
+	next := *b
+	next.optional = true
+	return &next
+}
+
+// Default supplies a scalar or textual default and makes the argument optional.
+// Defaults pass through the same primitive and custom parsing as supplied input.
+// For a custom type, use the parser's expected textual input (for example "5m").
+func (b *Builder) Default(value any) *Builder {
+	next := *b
+	next.optional = true
+	next.hasDefault = true
+	next.defaultRaw, next.defaultErr = defaultInput(value)
+	return &next
 }
 
 // DescribedAs sets a literal or argument description. The last literal's
@@ -146,15 +179,25 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 	d.RequiredPermissions |= b.permissions
 	d.Middleware = slices.Concat(parent.Middleware, b.middleware)
 
+	if b.defaultErr != nil {
+		return fmt.Errorf("argument %q: %w", b.name, b.defaultErr)
+	}
+
 	if b.isArgument {
 		d.Arguments = slices.Concat(parent.Arguments, []Argument{{
-			Name:        b.name,
-			Description: b.description,
-			Kind:        b.kind,
-			Type:        b.argType,
-			Suggest:     b.suggest,
+			Name:         b.name,
+			Description:  b.description,
+			Kind:         b.kind,
+			Type:         b.argType,
+			Suggest:      b.suggest,
+			Optional:     b.optional,
+			HasDefault:   b.hasDefault,
+			DefaultValue: b.defaultRaw,
 		}})
 	} else {
+		if b.optional || b.hasDefault {
+			return fmt.Errorf("%w: optional/default modifiers require an argument, not literal %q", ErrInvalid, b.name)
+		}
 		if len(parent.Arguments) != 0 {
 			return fmt.Errorf("%w: literal %q cannot follow an argument", ErrInvalid, b.name)
 		}

@@ -24,7 +24,7 @@ export DISCORD_GUILD_ID='your-test-server-id'
 go run .
 ```
 
-Use `/ping`, `/kitsune echo`, `/kitsune color` and `/kitsune duration`. If DISCORD_GUILD_ID is omitted, commands are registered globally. Do not commit bot credentials.
+Use `/ping`, `/kitsune echo`, `/kitsune color`  `/kitsune duration` and `/kitsune greet`. If DISCORD_GUILD_ID is omitted, commands are registered globally. Do not commit bot credentials.
 
 ### Windows Command Prompt
 
@@ -85,7 +85,7 @@ func greet(_ context.Context, inv command.Invocation) (string, error) {
 - `Requires(mask)` adds inherited permission bits (all bits are required); `Use(middleware...)` appends inherited middleware, outermost parent first.
 - `Suggests(provider)` attaches string argument autocomplete. `Build()` or `BuildCommands(roots...)` returns validated definitions; `BuildModule` adds them to an existing module value. Kernel installation still validates cross-module conflicts and dependencies.
 - Fluent methods return new builders. Keep the returned value when composing incrementally; reusable subtrees are safe from metadata mutation.
-- The Discord-compatible grammar allows up to three literal segments, then a single linear chain of required arguments (up to 25). Only leaves execute; literal children cannot follow arguments. This is not the full Java Brigadier grammar. Parent descriptions are not propagated to Discord group labels; the final literal supplies the command description.
+- The Discord-compatible grammar allows up to three literal segments, then a single linear chain of required and optional arguments (up to 25). Only leaves execute; literal children cannot follow arguments. This is not the full Java Brigadier grammar. Parent descriptions are not propagated to Discord group labels; the final literal supplies the command description.
 - The built-in demonstration module now returns `(command.Module, error)` so startup handles builder validation failures explicitly.
 
 ## Custom argument types
@@ -131,11 +131,62 @@ returns a parsed `time.Duration`. A custom type can define autocomplete using
 default. Suggestions are offered as strings, not parsed domain values, and do not
 run the parser.
 
-Discord uses the type's primitive input kind (string, integer or boolean).
+Discord uses the type's primitive input kind (string, integer, boolean, number or entity reference).
 Autocomplete is string-only; custom types do not add new native Discord option
 categories. Integer ranges are checked server-side, not advertised to Discord.
 Raw definitions can also specify `Argument{Type: customType, ...}` without setting
 `Kind`; if both are supplied, they must agree.
+
+## Discord-native arguments
+
+Use `command.User`, `command.Channel`, `command.Role`, `command.Mentionable`,
+`command.Attachment`, or `command.Number` with the existing builder. Discord
+renders native pickers and number inputs. The kernel returns distinct typed
+snowflake strings (`command.UserID`, `command.ChannelID`, `command.RoleID`,
+`command.MentionableID`, `command.AttachmentID`) or `float64` for Number.
+Text commands accept decimal snowflake IDs, not mention syntax; ID syntax is
+validated locally, but existence and entity type must be verified when needed.
+Custom types may also use these input kinds.
+
+```go
+command.Literal("greet").DescribedAs("Greet a user").Then(
+    command.RequiredArgument("user", command.User).
+        DescribedAs("Discord user").
+        Then(
+            command.OptionalArgument("message", command.String).
+                DescribedAs("Greeting").
+                Default("Hello").
+                Executes(greet),
+        ),
+)
+```
+
+For Discord-specific handlers, `discord.Resolved(ctx)` (from `adapter/discord`)
+exposes the interaction's resolved Users, Members, Roles, Channels and Attachments
+maps. Look up the typed ID with `string(id)`. A mentionable may resolve as a
+user or role. Treat data as read-only; omitted/default IDs and text invocations
+may not have resolved objects. No implicit API fetch occurs.
+
+## Optional arguments and defaults
+
+`OptionalArgument(name, kind)`, `OptionalCustomArgument(name, type)`, and
+`.Optional()` mark an argument optional. `.Default(value)` also makes it
+optional and accepts scalar values (including 0, false and empty strings) or a
+raw string. For custom parsers, specify defaults in their input format, e.g.
+`Default("5m")` for a duration. The default is parsed just like supplied input
+and can depend on earlier arguments; custom validation happens at invocation,
+while primitive defaults are checked during build/install. Invalid defaults
+never invoke the command handler.
+
+Required arguments must precede optional arguments. Named slash inputs may omit
+any optional argument; text input is positional and can omit only trailing
+arguments. An omitted argument with no default has no entry in Invocation.Values,
+so use the boolean returned by `command.Value[T]`. Explicit empty, false and
+zero values are not replaced by defaults. Defaults are applied by Kitsune, not
+pre-filled in the Discord UI.
+
+Raw definitions use `Optional: true`, `HasDefault: true`, and
+`DefaultValue: "raw input"`.
 
 ## Add a module using raw definitions
 
@@ -160,7 +211,7 @@ The same command can be invoked with `ExecuteText(ctx, invocation, "utility gree
 ## Initial scope and limitations
 
 - Modules are statically linked Go values, with runtime install/replace/uninstall of those values; there is no dynamic binary plugin loader or sandbox.
-- Supports one to three literal path segments, required string/integer/boolean arguments and string autocomplete. No optional arguments, redirects, arbitrary Brigadier grammar, or prefix-message Discord adapter yet.
+- Supports one to three literal path segments, required and optional arguments, defaults, native Discord option kinds and string autocomplete. No redirects, arbitrary Brigadier grammar, or prefix-message Discord adapter yet.
 - Slash command registration is explicit via Adapter.Sync. It upserts current names without deleting unrelated commands; removed commands must be removed separately in Discord. Re-run Sync after a runtime module change. Discord registration is not transactional with local snapshot publication.
 - All slash replies are ephemeral. Authorization is enforced at invocation, not command discovery.
 - Keep suggestion providers fast (Discord's interaction acknowledgement deadline applies); handlers should honor cancellation and avoid unbounded work. The adapter passes cooperative deadlines (30 seconds for execution and 2 seconds for autocomplete); callbacks must honor context cancellation.

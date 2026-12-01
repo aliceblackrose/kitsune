@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,12 +27,25 @@ func validate(d Definition) error {
 	}
 
 	seen := make(map[string]bool, len(d.Arguments))
+	optionalSeen := false
 	for _, arg := range d.Arguments {
 		if !namePattern.MatchString(arg.Name) || seen[arg.Name] ||
 			!validDescription(arg.Description) || !validArgumentType(arg) {
 			return fmt.Errorf("invalid argument %q in %s", arg.Name, d.Path)
 		}
 		seen[arg.Name] = true
+		if optionalSeen && !arg.Optional {
+			return fmt.Errorf("required argument %q follows an optional argument in %s", arg.Name, d.Path)
+		}
+		optionalSeen = optionalSeen || arg.Optional
+		if arg.HasDefault {
+			if !arg.Optional {
+				return fmt.Errorf("default on required argument %q in %s", arg.Name, d.Path)
+			}
+			if _, err := parsePrimitive(arg.Name, arg.InputKind(), arg.DefaultValue); err != nil {
+				return fmt.Errorf("invalid default for %q in %s: %w", arg.Name, d.Path, err)
+			}
+		}
 	}
 
 	return nil
@@ -39,7 +53,7 @@ func validate(d Definition) error {
 
 func validArgumentType(arg Argument) bool {
 	kind := arg.InputKind()
-	if kind < String || kind > Boolean {
+	if kind < String || kind > Attachment {
 		return false
 	}
 	if arg.Type.configured {
@@ -59,18 +73,30 @@ func validDescription(s string) bool {
 }
 
 func parseArguments(ctx context.Context, inv Invocation, args []Argument, raw map[string]string) (map[string]any, error) {
-	if len(raw) != len(args) {
-		return nil, fmt.Errorf("%w: expected %d arguments, got %d", ErrInvalid, len(args), len(raw))
+	known := make(map[string]bool, len(args))
+	for _, arg := range args {
+		known[arg.Name] = true
+	}
+	for name := range raw {
+		if !known[name] {
+			return nil, fmt.Errorf("%w: unknown argument %q", ErrInvalid, name)
+		}
 	}
 
-	values := make(map[string]any, len(raw))
+	values := make(map[string]any, len(args))
 	for _, arg := range args {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		value, exists := raw[arg.Name]
 		if !exists {
-			return nil, fmt.Errorf("%w: missing %s", ErrInvalid, arg.Name)
+			if !arg.Optional {
+				return nil, fmt.Errorf("%w: missing %s", ErrInvalid, arg.Name)
+			}
+			if !arg.HasDefault {
+				continue
+			}
+			value = arg.DefaultValue
 		}
 
 		// Give custom parsers a shallow copy of earlier validated arguments.
@@ -119,6 +145,14 @@ func parsePrimitive(name string, kind Kind, value string) (any, error) {
 			return nil, fmt.Errorf("%w: %s must be true or false", ErrInvalid, name)
 		}
 		return value == "true", nil
+	case Number:
+		n, err := strconv.ParseFloat(value, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, fmt.Errorf("%w: %s must be a finite number", ErrInvalid, name)
+		}
+		return n, nil
+	case User, Channel, Role, Mentionable, Attachment:
+		return parseSnowflake(name, kind, value)
 	default:
 		return nil, fmt.Errorf("%w: unsupported argument kind %d", ErrInvalid, kind)
 	}

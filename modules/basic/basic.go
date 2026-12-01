@@ -33,6 +33,18 @@ func Module() (command.Module, error) {
 							DescribedAs("Duration such as 5m or 1h30m").
 							Executes(duration),
 					),
+				command.Literal("greet").
+					DescribedAs("Greet a Discord user").
+					Then(
+						command.RequiredArgument("user", command.User).
+							DescribedAs("User to greet").
+							Then(
+								command.OptionalArgument("message", command.String).
+									DescribedAs("Optional greeting").
+									Default("Hello").
+									Executes(greet),
+							),
+					),
 				command.Literal("color").
 					DescribedAs("Choose a color").
 					Then(
@@ -75,4 +87,13 @@ func duration(_ context.Context, inv command.Invocation) (string, error) {
 		return "", command.ErrInvalid
 	}
 	return fmt.Sprintf("Duration: %s", value), nil
+}
+
+func greet(_ context.Context, inv command.Invocation) (string, error) {
+	user, userOK := command.Value[command.UserID](inv, "user")
+	message, messageOK := command.Value[string](inv, "message")
+	if !userOK || !messageOK {
+		return "", command.ErrInvalid
+	}
+	return fmt.Sprintf("%s, <@%s>!", message, user), nil
 }
