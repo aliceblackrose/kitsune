@@ -20,6 +20,9 @@ func validatePath(path string) error {
 }
 
 func validateDeclaration(d Definition) error {
+	if err := validatePermissionNodes(d.RequiredPermissionNodes); err != nil {
+		return err
+	}
 	if err := validatePath(d.Path); err != nil {
 		return err
 	}
@@ -92,6 +95,7 @@ func resolveDefinitions(modules []Module) ([]Definition, error) {
 			}
 			d.Arguments = slices.Clone(target.Arguments)
 			d.RequiredPermissions |= target.RequiredPermissions
+			d.RequiredPermissionNodes = slices.Concat(d.RequiredPermissionNodes, target.RequiredPermissionNodes)
 			d.Middleware = slices.Concat(d.Middleware, target.Middleware)
 			d.Run = target.Run
 			if d.Description == "" {

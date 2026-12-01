@@ -3,6 +3,7 @@ package discord
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aliceblackrose/kitsune/command"
@@ -47,6 +48,8 @@ func invocation(i *discordgo.InteractionCreate, path string) command.Invocation 
 
 	if i.Member != nil {
 		inv.Permissions = uint64(i.Member.Permissions)
+		inv.PermissionsKnown = i.GuildID != "" && i.Member.User != nil
+		inv.RoleIDs = slices.Clone(i.Member.Roles)
 		if i.Member.User != nil {
 			inv.UserID = i.Member.User.ID
 		}

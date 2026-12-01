@@ -11,25 +11,26 @@ import (
 // node. Each fluent method returns a new builder; retain the returned value.
 // Builders can be reused across command trees without sharing mutable metadata.
 type Builder struct {
-	name        string
-	description string
-	isArgument  bool
-	kind        Kind
-	argType     ArgumentType
-	optional    bool
-	hasDefault  bool
-	defaultRaw  string
-	defaultErr  error
-	defaultFunc DefaultProvider
-	constraints Constraints
-	aliases     []string
-	redirect    string
-	redirectSet bool
-	permissions uint64
-	middleware  []Middleware
-	suggest     func(context.Context, Invocation, string) []string
-	handler     Handler
-	children    []*Builder
+	name            string
+	description     string
+	isArgument      bool
+	kind            Kind
+	argType         ArgumentType
+	optional        bool
+	hasDefault      bool
+	defaultRaw      string
+	defaultErr      error
+	defaultFunc     DefaultProvider
+	constraints     Constraints
+	aliases         []string
+	redirect        string
+	redirectSet     bool
+	permissions     uint64
+	permissionNodes []string
+	middleware      []Middleware
+	suggest         func(context.Context, Invocation, string) []string
+	handler         Handler
+	children        []*Builder
 }
 
 // Literal starts a named command or subcommand branch.
@@ -139,6 +140,14 @@ func (b *Builder) Requires(permissions uint64) *Builder {
 	return &next
 }
 
+// RequiresNodes adds concrete permission nodes. All are required, in addition
+// to any legacy permission mask. Descendants inherit the node requirements.
+func (b *Builder) RequiresNodes(nodes ...string) *Builder {
+	next := *b
+	next.permissionNodes = slices.Concat(b.permissionNodes, nodes)
+	return &next
+}
+
 // Use appends middleware inherited by descendants, in outer-to-inner order.
 func (b *Builder) Use(middleware ...Middleware) *Builder {
 	next := *b
@@ -220,6 +229,7 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 
 	d := parent
 	d.RequiredPermissions |= b.permissions
+	d.RequiredPermissionNodes = slices.Concat(parent.RequiredPermissionNodes, b.permissionNodes)
 	d.Middleware = slices.Concat(parent.Middleware, b.middleware)
 	d.Aliases = slices.Concat(parent.Aliases, b.aliases)
 

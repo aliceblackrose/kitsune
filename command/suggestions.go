@@ -11,11 +11,14 @@ const maxSuggestions = 25
 // Suggestions returns up to 25 distinct prefix matches after checking authorization.
 func (k *Kernel) Suggestions(ctx context.Context, inv Invocation, name, prefix string) []string {
 	d := k.active.Load().find(inv.Path)
-	if ctx.Err() != nil || d == nil || !permitted(d, inv) {
+	if ctx.Err() != nil || d == nil {
 		return nil
 	}
 
 	inv = canonicalInvocation(inv, d)
+	if err := k.authorize(ctx, d, inv); err != nil {
+		return nil
+	}
 	for _, arg := range d.Arguments {
 		if arg.Name != name {
 			continue

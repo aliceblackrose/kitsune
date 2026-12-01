@@ -12,18 +12,26 @@ import (
 // Kernel owns the module registry and publishes immutable command snapshots.
 // Construct it with New; it must not be copied after first use.
 type Kernel struct {
-	writeMu  sync.Mutex
-	mu       sync.Mutex
-	modules  map[string]Module
-	active   atomic.Pointer[snapshot]
-	watchers map[chan struct{}]struct{}
+	writeMu    sync.Mutex
+	mu         sync.Mutex
+	modules    map[string]Module
+	active     atomic.Pointer[snapshot]
+	watchers   map[chan struct{}]struct{}
+	authorizer Authorizer
 }
 
 // New constructs an empty command kernel.
 func New() *Kernel {
+	return NewWithAuthorizer(nil)
+}
+
+// NewWithAuthorizer constructs a kernel with a fixed node authorization backend.
+// A nil authorizer denies commands that require permission nodes.
+func NewWithAuthorizer(authorizer Authorizer) *Kernel {
 	k := &Kernel{
-		modules:  make(map[string]Module),
-		watchers: make(map[chan struct{}]struct{}),
+		modules:    make(map[string]Module),
+		watchers:   make(map[chan struct{}]struct{}),
+		authorizer: authorizer,
 	}
 	k.active.Store(newSnapshot())
 	return k
@@ -143,6 +151,7 @@ func (k *Kernel) Definitions() []Definition {
 func cloneDefinition(d Definition) Definition {
 	d.Arguments = slices.Clone(d.Arguments)
 	d.Aliases = slices.Clone(d.Aliases)
+	d.RequiredPermissionNodes = slices.Clone(d.RequiredPermissionNodes)
 	d.Middleware = slices.Clone(d.Middleware)
 	return d
 }
