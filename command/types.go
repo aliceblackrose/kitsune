@@ -57,7 +57,7 @@ type AttachmentID string
 
 // Invocation contains the caller's identity and validated command arguments.
 type Invocation struct {
-	Path        string
+	Path string
 	// InvokedPath is the original alias or redirect path, if any.
 	InvokedPath string
 	UserID      string
