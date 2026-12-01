@@ -1,13 +1,20 @@
 name: Go
+
 on:
   pull_request:
   push:
     branches: [main]
+
 permissions:
   contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -15,6 +22,8 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go mod tidy
+      - name: Report formatting differences
+        run: gofmt -l .
       - run: go vet ./...
       - run: go test -race ./...
-      - run: go build ./cmd/kitsune
+      - run: go build ./...
