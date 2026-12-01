@@ -258,11 +258,47 @@ err := kernel.Install(command.Module{
 
 The same command can be invoked with `ExecuteText(ctx, invocation, "utility greet Alice")` without Discord. The parser accepts quoted and escaped tokens. Discord slash options are named; text arguments are positional. Required permission masks are checked before handlers and autocomplete. Middleware can wrap handlers for validation, logging, rate limits and service injection.
 
+## Automatic Discord command synchronization
+
+The application starts a `discord.Synchronizer` after opening its Discord
+session. The worker subscribes to `kernel.WatchChanges()`, which signals on
+successful Install, Replace and Uninstall operations, including the initial
+snapshot. Failed registry updates never publish a change. Notifications are
+coalesced and network requests never run under the kernel lock.
+
+```go
+syncer := discord.NewSynchronizer(adapter, session, appID, guildID)
+if err := syncer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+    return err
+}
+```
+
+Run blocks until cancellation and performs an initial synchronization, then
+automatically reconciles subsequent changes. It compares the current Discord
+schema with the latest kernel snapshot, creates new roots, edits changed roots
+in place, and deletes only previously managed root IDs. Shared roots are edited
+when one contributing module is removed. Aliases and redirects are included.
+Unchanged schemas do not generate write requests. Partial successes are tracked;
+failures are logged and retried with exponential backoff (1 second to 1 minute).
+The local registry stays committed during remote outages; remote synchronization
+is eventually consistent, not atomic with the local registry.
+
+Use one worker per application/guild scope. Empty guildID means global commands.
+Kitsune reserves the slash-command root names declared by its modules and adopts
+existing slash commands of those names, including commands created by earlier
+versions. It does not delete unrelated names or context-menu commands. Ownership
+is tracked by ID in memory for the worker's lifetime; stale roots from a previous
+process that are no longer declared at startup require manual cleanup. If another
+client replaces a managed root with a different ID, the stale ID will not be used
+to delete the new command. Keep separate systems on distinct root names.
+`Adapter.Sync` is retained for manual, one-shot upserts only; don't run it alongside
+a synchronizer in the same scope.
+
 ## Initial scope and limitations
 
 - Modules are statically linked Go values, with runtime install/replace/uninstall of those values; there is no dynamic binary plugin loader or sandbox.
 - Supports one to three literal path segments, required and optional arguments, defaults, native Discord option kinds and string autocomplete. No subtree redirects, arbitrary Brigadier grammar, or prefix-message Discord adapter yet.
-- Slash command registration is explicit via Adapter.Sync. It upserts current names without deleting unrelated commands; removed commands must be removed separately in Discord. Re-run Sync after a runtime module change. Discord registration is not transactional with local snapshot publication.
+- Discord synchronization is automatic while the worker runs. Ownership is process-local; remote propagation, especially global commands, may lag behind local publication.
 - All slash replies are ephemeral. Authorization is enforced at invocation, not command discovery.
 - Keep suggestion providers fast (Discord's interaction acknowledgement deadline applies); handlers should honor cancellation and avoid unbounded work. The adapter passes cooperative deadlines (30 seconds for execution and 2 seconds for autocomplete); callbacks must honor context cancellation.
 - The repository's existing license is retained.

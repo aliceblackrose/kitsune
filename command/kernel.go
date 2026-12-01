@@ -11,14 +11,18 @@ import (
 // Kernel owns the module registry and publishes immutable command snapshots.
 // Construct it with New; it must not be copied after first use.
 type Kernel struct {
-	mu      sync.Mutex
-	modules map[string]Module
-	active  atomic.Pointer[snapshot]
+	mu       sync.Mutex
+	modules  map[string]Module
+	active   atomic.Pointer[snapshot]
+	watchers map[chan struct{}]struct{}
 }
 
 // New constructs an empty command kernel.
 func New() *Kernel {
-	k := &Kernel{modules: make(map[string]Module)}
+	k := &Kernel{
+		modules:  make(map[string]Module),
+		watchers: make(map[chan struct{}]struct{}),
+	}
 	k.active.Store(newSnapshot())
 	return k
 }
@@ -73,6 +77,7 @@ func (k *Kernel) publish(next map[string]Module) error {
 
 	k.modules = next
 	k.active.Store(s)
+	k.notifyChanges()
 	return nil
 }
 

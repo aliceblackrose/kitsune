@@ -31,8 +31,9 @@ func (a Adapter) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// Sync upserts the kernel's commands while preserving unrelated commands.
-// Removed commands must be deleted separately in Discord.
+// Sync performs a legacy one-shot upsert, without tracking ownership or deletions.
+// Prefer NewSynchronizer for automatic module lifecycle reconciliation. Do not
+// run this method concurrently with a synchronizer for the same scope.
 func (a Adapter) Sync(s *discordgo.Session, appID, guildID string) error {
 	defs, err := a.Definitions()
 	if err != nil {

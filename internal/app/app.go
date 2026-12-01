@@ -89,12 +89,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("get Discord application: %w", err)
 	}
-	if err := adapter.Sync(session, application.ID, cfg.guildID); err != nil {
-		return fmt.Errorf("sync commands: %w", err)
+	synchronizer := discord.NewSynchronizer(adapter, session, application.ID, cfg.guildID)
+	logger.Info("Kitsune gateway ready; synchronizing commands", "guild_id", cfg.guildID)
+	if err := synchronizer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		return fmt.Errorf("command synchronizer: %w", err)
 	}
-
-	logger.Info("Kitsune is ready", "commands", len(kernel.Definitions()), "guild_id", cfg.guildID)
-	<-ctx.Done()
 	logger.Info("Kitsune shutting down")
 	return nil
 }
