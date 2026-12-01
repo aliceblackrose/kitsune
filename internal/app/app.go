@@ -53,7 +53,11 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	kernel := command.New()
-	if err := kernel.Install(basic.Module()); err != nil {
+	module, err := basic.Module()
+	if err != nil {
+		return fmt.Errorf("build basic module: %w", err)
+	}
+	if err := kernel.Install(module); err != nil {
 		return fmt.Errorf("install basic module: %w", err)
 	}
 

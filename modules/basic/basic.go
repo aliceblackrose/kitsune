@@ -9,38 +9,31 @@ import (
 )
 
 // Module returns the built-in demonstration commands.
-func Module() command.Module {
-	return command.Module{
-		ID: "basic",
-		Commands: []command.Definition{
-			{
-				Path:        "ping",
-				Description: "Check whether Kitsune is responding",
-				Run:         ping,
-			},
-			{
-				Path:        "kitsune echo",
-				Description: "Repeat a message",
-				Arguments: []command.Argument{
-					{Name: "message", Description: "Message to repeat", Kind: command.String},
-				},
-				Run: echo,
-			},
-			{
-				Path:        "kitsune color",
-				Description: "Choose a color",
-				Arguments: []command.Argument{
-					{
-						Name:        "name",
-						Description: "Color name",
-						Kind:        command.String,
-						Suggest:     colors,
-					},
-				},
-				Run: color,
-			},
-		},
-	}
+func Module() (command.Module, error) {
+	return command.BuildModule(
+		command.Module{ID: "basic"},
+		command.Literal("ping").
+			DescribedAs("Check whether Kitsune is responding").
+			Executes(ping),
+		command.Literal("kitsune").
+			Then(
+				command.Literal("echo").
+					DescribedAs("Repeat a message").
+					Then(
+						command.RequiredArgument("message", command.String).
+							DescribedAs("Message to repeat").
+							Executes(echo),
+					),
+				command.Literal("color").
+					DescribedAs("Choose a color").
+					Then(
+						command.RequiredArgument("name", command.String).
+							DescribedAs("Color name").
+							Suggests(colors).
+							Executes(color),
+					),
+			),
+	)
 }
 
 func ping(context.Context, command.Invocation) (string, error) {

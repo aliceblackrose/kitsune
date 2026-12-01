@@ -106,3 +106,48 @@ func TestResponseEdit(t *testing.T) {
 		t.Fatal("message exceeds limit")
 	}
 }
+
+func TestBuilderSchema(t *testing.T) {
+	module, err := command.BuildModule(
+		command.Module{ID: "builder"},
+		command.Literal("server").Then(
+			command.Literal("admin").Then(
+				command.Literal("announce").
+					DescribedAs("Announce a message").
+					Then(
+						command.RequiredArgument("message", command.String).
+							DescribedAs("Message").
+							Suggests(func(context.Context, command.Invocation, string) []string {
+								return []string{"hello"}
+							}).
+							Executes(func(context.Context, command.Invocation) (string, error) {
+								return "ok", nil
+							}),
+					),
+			),
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kernel := command.New()
+	if err := kernel.Install(module); err != nil {
+		t.Fatal(err)
+	}
+	roots, err := (Adapter{Kernel: kernel}).Definitions()
+	if err != nil || len(roots) != 1 || len(roots[0].Options) != 1 {
+		t.Fatalf("unexpected root schema: %v, %v", roots, err)
+	}
+	group := roots[0].Options[0]
+	if group.Name != "admin" || group.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(group.Options) != 1 {
+		t.Fatalf("unexpected group: %+v", group)
+	}
+	sub := group.Options[0]
+	if sub.Name != "announce" || sub.Type != discordgo.ApplicationCommandOptionSubCommand || len(sub.Options) != 1 {
+		t.Fatalf("unexpected subcommand: %+v", sub)
+	}
+	arg := sub.Options[0]
+	if arg.Name != "message" || arg.Type != discordgo.ApplicationCommandOptionString || !arg.Required || !arg.Autocomplete {
+		t.Fatalf("unexpected argument: %+v", arg)
+	}
+}

@@ -47,7 +47,48 @@ go build ./...
 
 The CI matrix runs on Linux and Windows. `command.Value[T](inv, name)` provides typed argument access without unchecked assertions.
 
-## Add a module
+## Fluent command builder
+
+Compose immutable literal and argument nodes with `Literal`, `RequiredArgument`, `Then`, `DescribedAs`, and `Executes`:
+
+```go
+module, err := command.BuildModule(
+    command.Module{ID: "utility"},
+    command.Literal("utility").Then(
+        command.Literal("greet").
+            DescribedAs("Send a greeting").
+            Then(
+                command.RequiredArgument("name", command.String).
+                    DescribedAs("Name to greet").
+                    Executes(greet),
+            ),
+    ),
+)
+if err != nil {
+    return err
+}
+return kernel.Install(module)
+```
+
+A handler is still an ordinary `command.Handler`:
+
+```go
+func greet(_ context.Context, inv command.Invocation) (string, error) {
+    name, ok := command.Value[string](inv, "name")
+    if !ok {
+        return "", command.ErrInvalid
+    }
+    return "Hello, " + name, nil
+}
+```
+
+- `Requires(mask)` adds inherited permission bits (all bits are required); `Use(middleware...)` appends inherited middleware, outermost parent first.
+- `Suggests(provider)` attaches string argument autocomplete. `Build()` or `BuildCommands(roots...)` returns validated definitions; `BuildModule` adds them to an existing module value. Kernel installation still validates cross-module conflicts and dependencies.
+- Fluent methods return new builders. Keep the returned value when composing incrementally; reusable subtrees are safe from metadata mutation.
+- The Discord-compatible grammar allows up to three literal segments, then a single linear chain of required arguments (up to 25). Only leaves execute; literal children cannot follow arguments. This is not the full Java Brigadier grammar. Parent descriptions are not propagated to Discord group labels; the final literal supplies the command description.
+- The built-in demonstration module now returns `(command.Module, error)` so startup handles builder validation failures explicitly.
+
+## Add a module using raw definitions
 
 ```go
 err := kernel.Install(command.Module{
