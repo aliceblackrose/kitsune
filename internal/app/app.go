@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -18,17 +19,26 @@ import (
 )
 
 type config struct {
-	token   string
-	guildID string
+	token        string
+	guildID      string
+	ownershipDir string
 }
 
 func loadConfig() (config, error) {
 	cfg := config{
-		token:   strings.TrimSpace(os.Getenv("DISCORD_TOKEN")),
-		guildID: strings.TrimSpace(os.Getenv("DISCORD_GUILD_ID")),
+		token:        strings.TrimSpace(os.Getenv("DISCORD_TOKEN")),
+		guildID:      strings.TrimSpace(os.Getenv("DISCORD_GUILD_ID")),
+		ownershipDir: strings.TrimSpace(os.Getenv("KITSUNE_OWNERSHIP_DIR")),
 	}
 	if cfg.token == "" {
 		return config{}, errors.New("DISCORD_TOKEN is required")
+	}
+	if cfg.ownershipDir == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return config{}, fmt.Errorf("locate Kitsune state directory: %w", err)
+		}
+		cfg.ownershipDir = filepath.Join(dir, "kitsune", "ownership")
 	}
 	return cfg, nil
 }
@@ -89,8 +99,12 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("get Discord application: %w", err)
 	}
-	synchronizer := discord.NewSynchronizer(adapter, session, application.ID, cfg.guildID)
-	logger.Info("Kitsune gateway ready; synchronizing commands", "guild_id", cfg.guildID)
+	store := discord.FileOwnershipStore{Directory: cfg.ownershipDir}
+	synchronizer, err := discord.NewPersistentSynchronizer(adapter, session, application.ID, cfg.guildID, store)
+	if err != nil {
+		return fmt.Errorf("initialize command ownership: %w", err)
+	}
+	logger.Info("Kitsune gateway ready; synchronizing commands", "guild_id", cfg.guildID, "ownership_dir", cfg.ownershipDir)
 	if err := synchronizer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("command synchronizer: %w", err)
 	}

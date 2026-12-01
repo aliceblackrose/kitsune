@@ -3,3 +3,4 @@
 *.exe
 /kitsune
 /coverage.out
+/.kitsune/

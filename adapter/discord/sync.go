@@ -33,7 +33,8 @@ const (
 // Synchronizer reconciles one application and guild/global registration scope.
 // It owns roots declared by the kernel (including same-name existing slash
 // commands) and only deletes stale IDs that it has previously managed.
-// Use one synchronizer per scope; ownership is tracked for its lifetime.
+// Use one synchronizer per scope. NewPersistentSynchronizer retains ownership
+// across process restarts.
 type Synchronizer struct {
 	adapter Adapter
 	client  CommandClient
@@ -44,9 +45,13 @@ type Synchronizer struct {
 	mu      sync.Mutex
 	managed map[string]string
 	running atomic.Bool
+	store   OwnershipStore
+	scope   CommandScope
+	dirty   bool
 }
 
-// NewSynchronizer creates a worker without starting network requests.
+// NewSynchronizer creates an in-memory worker without starting network requests.
+// Prefer NewPersistentSynchronizer for restart-safe ownership.
 func NewSynchronizer(adapter Adapter, client CommandClient, appID, guildID string) *Synchronizer {
 	return &Synchronizer{
 		adapter: adapter,
@@ -127,6 +132,9 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := s.flushOwnership(); err != nil {
+		return err
+	}
 	desired, err := s.adapter.Definitions()
 	if err != nil {
 		return fmt.Errorf("compile Discord commands: %w", err)
@@ -164,7 +172,9 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 				return fmt.Errorf("delete /%s: %w", name, err)
 			}
 		}
-		delete(s.managed, name)
+		if err := s.forget(name); err != nil {
+			return err
+		}
 	}
 
 	for _, d := range desired {
@@ -173,7 +183,9 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 		}
 		current := remote[d.Name]
 		if current != nil && sameSchema(current, d) {
-			s.managed[d.Name] = current.ID
+			if err := s.remember(d.Name, current.ID); err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -189,7 +201,9 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 		if registered == nil || registered.ID == "" {
 			return fmt.Errorf("register /%s: Discord returned no command ID", d.Name)
 		}
-		s.managed[d.Name] = registered.ID
+		if err := s.remember(d.Name, registered.ID); err != nil {
+			return err
+		}
 	}
 
 	return nil

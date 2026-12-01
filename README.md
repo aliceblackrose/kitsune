@@ -267,7 +267,11 @@ snapshot. Failed registry updates never publish a change. Notifications are
 coalesced and network requests never run under the kernel lock.
 
 ```go
-syncer := discord.NewSynchronizer(adapter, session, appID, guildID)
+store := discord.FileOwnershipStore{Directory: stateDir}
+syncer, err := discord.NewPersistentSynchronizer(adapter, session, appID, guildID, store)
+if err != nil {
+    return err
+}
 if err := syncer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
     return err
 }
@@ -287,18 +291,48 @@ Use one worker per application/guild scope. Empty guildID means global commands.
 Kitsune reserves the slash-command root names declared by its modules and adopts
 existing slash commands of those names, including commands created by earlier
 versions. It does not delete unrelated names or context-menu commands. Ownership
-is tracked by ID in memory for the worker's lifetime; stale roots from a previous
-process that are no longer declared at startup require manual cleanup. If another
-client replaces a managed root with a different ID, the stale ID will not be used
-to delete the new command. Keep separate systems on distinct root names.
+is saved by command ID and scope. If another client replaces a managed root
+with a different ID, the stale ID will not be used to delete the new command.
+Keep separate systems on distinct root names.
 `Adapter.Sync` is retained for manual, one-shot upserts only; don't run it alongside
 a synchronizer in the same scope.
+
+## Persistent ownership and startup cleanup
+
+The default bot stores one versioned JSON ownership record per application and
+guild (or global scope) in the operating system's user configuration directory,
+under `kitsune/ownership`. On Windows this is normally
+`%APPDATA%\\kitsune\\ownership`; on Linux it is normally
+`$XDG_CONFIG_HOME/kitsune/ownership` or `~/.config/kitsune/ownership`.
+Set `KITSUNE_OWNERSHIP_DIR` to override the directory. For containers, mount a
+persistent writable volume at that path. Keep the same directory across restarts.
+
+On startup, the synchronizer loads its ownership record and deletes previously
+managed slash commands that are no longer in the active module registry, only
+when their current root name and command ID match. It also updates shared roots
+and adopts currently declared names as before. Ownership changes are saved
+after each successful reconciliation operation; failed saves stop further
+remote mutations until the dirty record can be saved. Corrupt or mismatched
+records cause startup to fail without deleting anything. Files contain command
+IDs and scope IDs, not tokens. A missing record starts with no known ownership;
+commands removed before this feature first ran cannot be identified automatically.
+
+Records are written to a temporary file, flushed, and replaced; directory fsync
+is used on Unix. A process crash between a successful Discord create and a
+successful ownership write can leave an untracked command. If that command is
+still declared on restart, it will be adopted; otherwise manual cleanup may be
+necessary. Use one process/worker per application and guild scope, and back up
+the ownership directory. The API is eventually consistent; no cross-system
+transaction or multi-process file locking is provided.
+
+Embedders can supply another `discord.OwnershipStore` implementation (e.g. a
+database). The original `NewSynchronizer` remains an explicitly in-memory API.
 
 ## Initial scope and limitations
 
 - Modules are statically linked Go values, with runtime install/replace/uninstall of those values; there is no dynamic binary plugin loader or sandbox.
 - Supports one to three literal path segments, required and optional arguments, defaults, native Discord option kinds and string autocomplete. No subtree redirects, arbitrary Brigadier grammar, or prefix-message Discord adapter yet.
-- Discord synchronization is automatic while the worker runs. Ownership is process-local; remote propagation, especially global commands, may lag behind local publication.
+- Discord synchronization is automatic while the worker runs. Ownership is persisted by the default application; remote propagation, especially global commands, may lag behind local publication.
 - All slash replies are ephemeral. Authorization is enforced at invocation, not command discovery.
 - Keep suggestion providers fast (Discord's interaction acknowledgement deadline applies); handlers should honor cancellation and avoid unbounded work. The adapter passes cooperative deadlines (30 seconds for execution and 2 seconds for autocomplete); callbacks must honor context cancellation.
 - The repository's existing license is retained.
