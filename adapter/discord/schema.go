@@ -99,7 +99,7 @@ func argumentOptions(args []command.Argument) []*discordgo.ApplicationCommandOpt
 
 	for _, arg := range args {
 		kind := discordgo.ApplicationCommandOptionString
-		switch arg.Kind {
+		switch arg.InputKind() {
 		case command.Integer:
 			kind = discordgo.ApplicationCommandOptionInteger
 		case command.Boolean:
@@ -111,7 +111,7 @@ func argumentOptions(args []command.Argument) []*discordgo.ApplicationCommandOpt
 			Description:  arg.Description,
 			Type:         kind,
 			Required:     true,
-			Autocomplete: arg.Suggest != nil,
+			Autocomplete: arg.HasSuggestions(),
 		})
 	}
 

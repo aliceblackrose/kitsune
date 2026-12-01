@@ -27,7 +27,10 @@ type Argument struct {
 	Description string
 	Kind        Kind
 
-	// Suggest provides string autocomplete candidates. It must be safe for concurrent use.
+	// Type optionally supplies custom parsing. Kind may be omitted when Type is set.
+	Type ArgumentType
+
+	// Suggest overrides type-level autocomplete. It must be safe for concurrent use.
 	Suggest func(context.Context, Invocation, string) []string
 }
 

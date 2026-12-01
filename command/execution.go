@@ -24,8 +24,12 @@ func execute(ctx context.Context, s *snapshot, inv Invocation, raw map[string]st
 		return "", ErrDenied
 	}
 
-	values, err := parseArguments(d.Arguments, raw)
+	values, err := parseArguments(ctx, inv, d.Arguments, raw)
 	if err != nil {
+		return "", err
+	}
+
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 

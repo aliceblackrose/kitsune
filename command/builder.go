@@ -15,6 +15,7 @@ type Builder struct {
 	description string
 	isArgument  bool
 	kind        Kind
+	argType     ArgumentType
 	permissions uint64
 	middleware  []Middleware
 	suggest     func(context.Context, Invocation, string) []string
@@ -31,6 +32,11 @@ func Literal(name string) *Builder {
 // follow all literal nodes and form a single chain for each executable command.
 func RequiredArgument(name string, kind Kind) *Builder {
 	return &Builder{name: name, isArgument: true, kind: kind}
+}
+
+// CustomArgument creates a required node using a reusable custom argument type.
+func CustomArgument(name string, typ ArgumentType) *Builder {
+	return &Builder{name: name, isArgument: true, kind: typ.InputKind(), argType: typ}
 }
 
 // DescribedAs sets a literal or argument description. The last literal's
@@ -64,7 +70,7 @@ func (b *Builder) Use(middleware ...Middleware) *Builder {
 	return &next
 }
 
-// Suggests sets the autocomplete provider for a string argument.
+// Suggests sets a string argument's autocomplete provider, overriding type defaults.
 func (b *Builder) Suggests(provider func(context.Context, Invocation, string) []string) *Builder {
 	next := *b
 	next.suggest = provider
@@ -145,6 +151,7 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 			Name:        b.name,
 			Description: b.description,
 			Kind:        b.kind,
+			Type:        b.argType,
 			Suggest:     b.suggest,
 		}})
 	} else {

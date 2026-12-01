@@ -4,8 +4,10 @@ package basic
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aliceblackrose/kitsune/command"
+	"github.com/aliceblackrose/kitsune/command/argtypes"
 )
 
 // Module returns the built-in demonstration commands.
@@ -23,6 +25,13 @@ func Module() (command.Module, error) {
 						command.RequiredArgument("message", command.String).
 							DescribedAs("Message to repeat").
 							Executes(echo),
+					),
+				command.Literal("duration").
+					DescribedAs("Parse a duration").
+					Then(
+						command.CustomArgument("value", argtypes.Duration()).
+							DescribedAs("Duration such as 5m or 1h30m").
+							Executes(duration),
 					),
 				command.Literal("color").
 					DescribedAs("Choose a color").
@@ -58,4 +67,12 @@ func color(_ context.Context, inv command.Invocation) (string, error) {
 
 func colors(context.Context, command.Invocation, string) []string {
 	return []string{"red", "green", "blue", "purple"}
+}
+
+func duration(_ context.Context, inv command.Invocation) (string, error) {
+	value, ok := command.Value[time.Duration](inv, "value")
+	if !ok {
+		return "", command.ErrInvalid
+	}
+	return fmt.Sprintf("Duration: %s", value), nil
 }

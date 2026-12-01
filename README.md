@@ -24,7 +24,7 @@ export DISCORD_GUILD_ID='your-test-server-id'
 go run .
 ```
 
-Use `/ping`, `/kitsune echo` and `/kitsune color`. If DISCORD_GUILD_ID is omitted, commands are registered globally. Do not commit bot credentials.
+Use `/ping`, `/kitsune echo`, `/kitsune color` and `/kitsune duration`. If DISCORD_GUILD_ID is omitted, commands are registered globally. Do not commit bot credentials.
 
 ### Windows Command Prompt
 
@@ -87,6 +87,55 @@ func greet(_ context.Context, inv command.Invocation) (string, error) {
 - Fluent methods return new builders. Keep the returned value when composing incrementally; reusable subtrees are safe from metadata mutation.
 - The Discord-compatible grammar allows up to three literal segments, then a single linear chain of required arguments (up to 25). Only leaves execute; literal children cannot follow arguments. This is not the full Java Brigadier grammar. Parent descriptions are not propagated to Discord group labels; the final literal supplies the command description.
 - The built-in demonstration module now returns `(command.Module, error)` so startup handles builder validation failures explicitly.
+
+## Custom argument types
+
+Use `CustomArgument(name, type)` for reusable domain-specific parsing, alongside
+the existing `RequiredArgument(name, kind)` API. Custom types are values, not
+global registry entries; share them between modules or construct them as needed.
+
+```go
+type Port uint16
+
+portType := command.NewArgumentType(
+    command.Integer,
+    func(ctx context.Context, inv command.Invocation, raw string) (Port, error) {
+        n, err := strconv.ParseUint(raw, 10, 16)
+        if err != nil || n == 0 {
+            return 0, fmt.Errorf("expected a port from 1 to 65535")
+        }
+        return Port(n), nil
+    },
+)
+
+tree := command.Literal("connect").
+    DescribedAs("Connect to a port").
+    Then(
+        command.CustomArgument("port", portType).
+            DescribedAs("Port number").
+            Executes(connect),
+    )
+```
+
+Handlers retrieve custom values with `command.Value[Port](inv, "port")`.
+The parser receives the context, caller identity, raw string and a shallow copy
+of previously parsed values. Primitive validation occurs first; parse errors
+are wrapped in `ErrInvalid` (context cancellation and deadlines are preserved).
+Parsers execute only after authorization and before handler middleware. Parsers
+and suggestion callbacks must be concurrency-safe and honor cancellation.
+
+The `command/argtypes` package includes `Duration()`, `Enum[T ~string](choices...)`
+and `IntegerRange(min, max)`. For example, `/kitsune duration value:1h30m`
+returns a parsed `time.Duration`. A custom type can define autocomplete using
+`WithSuggestions(provider)`; node-level `Suggests(provider)` overrides that
+default. Suggestions are offered as strings, not parsed domain values, and do not
+run the parser.
+
+Discord uses the type's primitive input kind (string, integer or boolean).
+Autocomplete is string-only; custom types do not add new native Discord option
+categories. Integer ranges are checked server-side, not advertised to Discord.
+Raw definitions can also specify `Argument{Type: customType, ...}` without setting
+`Kind`; if both are supplied, they must agree.
 
 ## Add a module using raw definitions
 

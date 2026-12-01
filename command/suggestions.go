@@ -16,9 +16,16 @@ func (k *Kernel) Suggestions(ctx context.Context, inv Invocation, name, prefix s
 	}
 
 	for _, arg := range d.Arguments {
-		if arg.Name == name && arg.Suggest != nil {
-			return filterSuggestions(arg.Suggest(ctx, inv, prefix), prefix)
+		if arg.Name != name {
+			continue
 		}
+		if provider := arg.suggestionProvider(); provider != nil {
+			candidates := provider(ctx, inv, prefix)
+			if ctx.Err() == nil {
+				return filterSuggestions(candidates, prefix)
+			}
+		}
+		return nil
 	}
 
 	return nil
