@@ -387,3 +387,45 @@ hooks do not drain them or guarantee resource teardown safety.
 - All slash replies are ephemeral. Authorization is enforced at invocation, not command discovery.
 - Keep suggestion providers fast (Discord's interaction acknowledgement deadline applies); handlers should honor cancellation and avoid unbounded work. The adapter passes cooperative deadlines (30 seconds for execution and 2 seconds for autocomplete); callbacks must honor context cancellation.
 - The repository's existing license is retained.
+
+
+## Node-based authorization
+
+Kitsune supports an optional, platform-neutral `command.Authorizer` installed
+with `command.NewWithAuthorizer`. Existing `command.New()` and
+`.Requires(mask)` remain compatible. `.RequiresNodes("app.read")` adds
+concrete permission requirements inherited by descendants, aliases and
+redirects. Both legacy masks and node requirements must pass. Missing
+authorizers, backend errors and denied nodes prevent execution and
+autocomplete before argument parsing; text dispatch checks once.
+
+The Discord adapter exposes `discord.NodeAuthorizer`, accepting a structural
+interface implemented by [Kagi](https://github.com/aliceblackrose/kagi)'s
+Discord authorizer. In an embedding application with access to both modules:
+
+```go
+import (
+    "github.com/aliceblackrose/kagi"
+    kagidiscord "github.com/aliceblackrose/kagi/adapter/discord"
+    "github.com/aliceblackrose/kagi/provider/jsonfile"
+    "github.com/aliceblackrose/kitsune/command"
+    kitsunediscord "github.com/aliceblackrose/kitsune/adapter/discord"
+)
+
+store, err := jsonfile.Open("permissions.json")
+if err != nil {
+    return err
+}
+kernel := command.NewWithAuthorizer(
+    kitsunediscord.NodeAuthorizer(kagidiscord.NewAuthorizer(kagi.New(store))),
+)
+```
+
+Use `.RequiresNodes("discord.member.ban", "moderation.ban")` to require both
+native and application permissions. Discord interactions supply member
+identity, roles and effective mask; embedders must provide trusted identity
+and native evidence for non-interaction calls. Do not use the Discord bridge
+for other platforms. Native permissions do not replace role hierarchy or
+bot-permission checks. Kagi is an optional dependency of the embedding
+application, not of Kitsune's core or default executable. The default
+executable continues to use the legacy kernel constructor.

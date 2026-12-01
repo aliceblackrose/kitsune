@@ -64,7 +64,10 @@ type Invocation struct {
 	GuildID     string
 	ChannelID   string
 	Permissions uint64
-	Values      map[string]any
+	// PermissionsKnown distinguishes a zero native mask from missing evidence.
+	PermissionsKnown bool
+	RoleIDs          []string
+	Values           map[string]any
 }
 
 // Handler executes a command with validated arguments.
@@ -75,14 +78,15 @@ type Middleware func(Handler) Handler
 
 // Definition describes a command at a space-delimited literal path.
 type Definition struct {
-	Path                string
-	Description         string
-	Arguments           []Argument
-	RequiredPermissions uint64
-	Middleware          []Middleware
-	Run                 Handler
-	Aliases             []string
-	RedirectTo          string
+	Path                    string
+	Description             string
+	Arguments               []Argument
+	RequiredPermissions     uint64
+	RequiredPermissionNodes []string
+	Middleware              []Middleware
+	Run                     Handler
+	Aliases                 []string
+	RedirectTo              string
 }
 
 // Module contributes commands and global middleware. Dependencies must already
