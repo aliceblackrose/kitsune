@@ -92,6 +92,7 @@ type Module struct {
 	Dependencies []string
 	Commands     []Definition
 	Middleware   []Middleware
+	Hooks        LifecycleHooks
 }
 
 // Value retrieves a validated argument without requiring an unchecked type assertion.

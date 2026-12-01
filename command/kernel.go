@@ -1,6 +1,7 @@
 package command
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +12,7 @@ import (
 // Kernel owns the module registry and publishes immutable command snapshots.
 // Construct it with New; it must not be copied after first use.
 type Kernel struct {
+	writeMu  sync.Mutex
 	mu       sync.Mutex
 	modules  map[string]Module
 	active   atomic.Pointer[snapshot]
@@ -27,57 +29,104 @@ func New() *Kernel {
 	return k
 }
 
-// Install adds a module atomically. Failed compilation leaves the active snapshot intact.
+// Install adds a module atomically using a background context.
 func (k *Kernel) Install(m Module) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	return k.InstallContext(context.Background(), m)
+}
+
+// InstallContext installs a module after validation and its before hook.
+func (k *Kernel) InstallContext(ctx context.Context, m Module) error {
+	k.writeMu.Lock()
+	defer k.writeMu.Unlock()
 
 	if _, exists := k.modules[m.ID]; exists {
 		return fmt.Errorf("module %q already installed", m.ID)
 	}
 
 	next := maps.Clone(k.modules)
-	next[m.ID] = cloneModule(m)
-	return k.publish(next)
+	incoming := cloneModule(m)
+	next[m.ID] = incoming
+	return k.transition(ctx, next, Installing, m.ID, nil, &incoming)
 }
 
 // Replace updates an installed module without disturbing in-flight invocations.
 func (k *Kernel) Replace(m Module) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	return k.ReplaceContext(context.Background(), m)
+}
 
-	if _, exists := k.modules[m.ID]; !exists {
+// ReplaceContext validates and replaces a module, invoking both versions' hooks.
+func (k *Kernel) ReplaceContext(ctx context.Context, m Module) error {
+	k.writeMu.Lock()
+	defer k.writeMu.Unlock()
+
+	previous, exists := k.modules[m.ID]
+	if !exists {
 		return fmt.Errorf("module %q not installed", m.ID)
 	}
 
 	next := maps.Clone(k.modules)
-	next[m.ID] = cloneModule(m)
-	return k.publish(next)
+	incoming := cloneModule(m)
+	next[m.ID] = incoming
+	return k.transition(ctx, next, Replacing, m.ID, &previous, &incoming)
 }
 
 // Uninstall removes a module unless an installed dependent still requires it.
 func (k *Kernel) Uninstall(id string) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	return k.UninstallContext(context.Background(), id)
+}
 
-	if _, exists := k.modules[id]; !exists {
+// UninstallContext removes a module after validation and its before hook.
+func (k *Kernel) UninstallContext(ctx context.Context, id string) error {
+	k.writeMu.Lock()
+	defer k.writeMu.Unlock()
+
+	previous, exists := k.modules[id]
+	if !exists {
 		return fmt.Errorf("module %q not installed", id)
 	}
 
 	next := maps.Clone(k.modules)
 	delete(next, id)
-	return k.publish(next)
+	return k.transition(ctx, next, Uninstalling, id, &previous, nil)
 }
 
-func (k *Kernel) publish(next map[string]Module) error {
+func (k *Kernel) transition(ctx context.Context, next map[string]Module, operation LifecycleOperation, id string, previous, incoming *Module) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s, err := compile(next)
 	if err != nil {
 		return err
 	}
 
+	calls := lifecycleCalls(previous, incoming)
+	for _, call := range calls {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if hook := call.hooks.Before; hook != nil {
+			event := lifecycleEvent(operation, call.role, id, previous, incoming)
+			if err := invokeBefore(ctx, hook, event); err != nil {
+				return fmt.Errorf("module %q %s %s before hook: %w", id, operation, call.role, err)
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	k.mu.Lock()
 	k.modules = next
 	k.active.Store(s)
 	k.notifyChanges()
+	k.mu.Unlock()
+
+	for _, call := range calls {
+		if hook := call.hooks.After; hook != nil {
+			event := lifecycleEvent(operation, call.role, id, previous, incoming)
+			invokeAfter(ctx, hook, event)
+		}
+	}
 	return nil
 }
 

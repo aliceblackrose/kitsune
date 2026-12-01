@@ -318,15 +318,66 @@ IDs and scope IDs, not tokens. A missing record starts with no known ownership;
 commands removed before this feature first ran cannot be identified automatically.
 
 Records are written to a temporary file, flushed, and replaced; directory fsync
-is used on Unix. A process crash between a successful Discord create and a
-successful ownership write can leave an untracked command. If that command is
-still declared on restart, it will be adopted; otherwise manual cleanup may be
-necessary. Use one process/worker per application and guild scope, and back up
-the ownership directory. The API is eventually consistent; no cross-system
-transaction or multi-process file locking is provided.
+is used on Unix. The default file store also implements
+`JournalOwnershipStore`: a scope-specific `.json.journal` file records the
+expected command schema before creation, then the returned ID when available.
+Ownership is committed before the journal is cleared. On restart, a matching
+remote command is recovered into ownership even if its module has since been
+removed. A different schema or recorded ID blocks reconciliation rather than
+adopting an ambiguous command. Inspect the journal and the actual Discord
+command before manually resolving a conflict. Existing version-one ownership
+files do not require migration.
+
+Existing commands are recorded before editing and stale IDs remain recorded
+until deletion succeeds. Recovery assumes one writer per registration scope,
+reserved root names, and a fresh Discord list that reflects completed creates.
+If the remote command is absent, the intent is cleared and normal reconciliation
+recreates it if still desired. A concurrent writer creating an identical
+same-name schema, or a delayed request not yet visible in the listing, cannot
+be distinguished reliably. This is recoverable journaling, not an exactly-once
+cross-system transaction. Keep both files on a durable volume and back them up.
+Windows file replacement does not offer the same power-loss guarantees as Unix
+directory fsync. Custom stores implementing only OwnershipStore retain the
+previous persistence behavior; implement JournalOwnershipStore for journaling.
 
 Embedders can supply another `discord.OwnershipStore` implementation (e.g. a
 database). The original `NewSynchronizer` remains an explicitly in-memory API.
+
+## Module lifecycle hooks
+
+Modules can provide optional `LifecycleHooks` alongside commands and middleware:
+
+```go
+module := command.Module{
+    ID: "utility",
+    Hooks: command.LifecycleHooks{
+        Before: func(ctx context.Context, event command.LifecycleEvent) error {
+            // Validate external requirements or veto the transition.
+            return nil
+        },
+        After: func(ctx context.Context, event command.LifecycleEvent) {
+            // Observe the committed transition.
+        },
+    },
+}
+```
+
+Events identify Installing, Replacing, or Uninstalling, and the receiving
+module's Incoming or Outgoing role. Previous and Next carry independent
+metadata copies. Installation calls incoming hooks; removal calls outgoing
+hooks; replacement calls outgoing then incoming in both phases. The candidate
+is compiled before Before hooks run. A veto, panic in Before, or canceled
+context before publication aborts the update without notifying subscribers.
+After runs after publication and notification and cannot veto; panics are
+logged. Discord synchronization can begin before After completes.
+
+Use InstallContext, ReplaceContext, and UninstallContext to supply a context;
+the original methods use context.Background. Hooks run outside the registry
+notification lock, but registry mutations are serialized for their duration.
+They may read the kernel, but must not recursively mutate the same kernel.
+External side effects are not rolled back and callbacks must cooperate with
+cancellation. Outgoing handlers may remain active in in-flight snapshots;
+hooks do not drain them or guarantee resource teardown safety.
 
 ## Initial scope and limitations
 

@@ -70,6 +70,17 @@ func NewPersistentSynchronizer(adapter Adapter, client CommandClient, appID, gui
 	s := NewSynchronizer(adapter, client, appID, guildID)
 	s.store = store
 	s.scope = scope
+	if journal, ok := store.(JournalOwnershipStore); ok {
+		intent, err := journal.LoadIntent(scope)
+		if err != nil {
+			return nil, fmt.Errorf("load Discord creation journal: %w", err)
+		}
+		if err := validateIntent(intent); err != nil {
+			return nil, err
+		}
+		s.journal = journal
+		s.pending = intent
+	}
 	if managed != nil {
 		s.managed = maps.Clone(managed)
 	} else {

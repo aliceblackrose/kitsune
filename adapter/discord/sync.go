@@ -48,6 +48,8 @@ type Synchronizer struct {
 	store   OwnershipStore
 	scope   CommandScope
 	dirty   bool
+	journal JournalOwnershipStore
+	pending *CreationIntent
 }
 
 // NewSynchronizer creates an in-memory worker without starting network requests.
@@ -153,6 +155,10 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 		}
 	}
 
+	if err := s.recoverIntent(remote); err != nil {
+		return err
+	}
+
 	wanted := make(map[string]bool, len(desired))
 	for _, d := range desired {
 		wanted[d.Name] = true
@@ -191,8 +197,15 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 
 		var registered *discordgo.ApplicationCommand
 		if current == nil {
+			if err := s.setIntent(&CreationIntent{Expected: d}); err != nil {
+				return err
+			}
 			registered, err = s.client.ApplicationCommandCreate(s.appID, s.guildID, d, request)
 		} else {
+			// Adoption must be durable before an edit can succeed remotely.
+			if err := s.remember(d.Name, current.ID); err != nil {
+				return err
+			}
 			registered, err = s.client.ApplicationCommandEdit(s.appID, s.guildID, current.ID, d, request)
 		}
 		if err != nil {
@@ -201,8 +214,18 @@ func (s *Synchronizer) Reconcile(ctx context.Context) error {
 		if registered == nil || registered.ID == "" {
 			return fmt.Errorf("register /%s: Discord returned no command ID", d.Name)
 		}
+		if current == nil && s.journal != nil {
+			if err := s.setIntent(&CreationIntent{Expected: d, ReturnedID: registered.ID}); err != nil {
+				return err
+			}
+		}
 		if err := s.remember(d.Name, registered.ID); err != nil {
 			return err
+		}
+		if current == nil {
+			if err := s.setIntent(nil); err != nil {
+				return err
+			}
 		}
 	}
 
