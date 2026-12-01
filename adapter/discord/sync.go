@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/aliceblackrose/kitsune/command"
 	"github.com/bwmarrin/discordgo"
 )
 
