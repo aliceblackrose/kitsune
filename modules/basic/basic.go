@@ -16,7 +16,9 @@ func Module() (command.Module, error) {
 		command.Module{ID: "basic"},
 		command.Literal("ping").
 			DescribedAs("Check whether Kitsune is responding").
+			Alias("pong").
 			Executes(ping),
+		command.Literal("status").Redirect("ping"),
 		command.Literal("kitsune").
 			Then(
 				command.Literal("echo").
@@ -36,12 +38,16 @@ func Module() (command.Module, error) {
 				command.Literal("greet").
 					DescribedAs("Greet a Discord user").
 					Then(
-						command.RequiredArgument("user", command.User).
-							DescribedAs("User to greet").
+						command.OptionalArgument("user", command.User).
+							DescribedAs("User to greet; defaults to yourself").
+							DefaultFrom(func(_ context.Context, inv command.Invocation) (string, error) {
+								return inv.UserID, nil
+							}).
 							Then(
 								command.OptionalArgument("message", command.String).
 									DescribedAs("Optional greeting").
 									Default("Hello").
+									Constrain((command.Constraints{}).LengthBetween(1, 100)).
 									Executes(greet),
 							),
 					),

@@ -15,6 +15,7 @@ func (k *Kernel) Suggestions(ctx context.Context, inv Invocation, name, prefix s
 		return nil
 	}
 
+	inv = canonicalInvocation(inv, d)
 	for _, arg := range d.Arguments {
 		if arg.Name != name {
 			continue
@@ -22,7 +23,14 @@ func (k *Kernel) Suggestions(ctx context.Context, inv Invocation, name, prefix s
 		if provider := arg.suggestionProvider(); provider != nil {
 			candidates := provider(ctx, inv, prefix)
 			if ctx.Err() == nil {
-				return filterSuggestions(candidates, prefix)
+				valid := make([]string, 0, len(candidates))
+				for _, candidate := range candidates {
+					primitive, err := parsePrimitive(arg.Name, arg.InputKind(), candidate)
+					if err == nil && arg.Constraints.checkPrimitive(primitive) == nil {
+						valid = append(valid, candidate)
+					}
+				}
+				return filterSuggestions(valid, prefix)
 			}
 		}
 		return nil

@@ -20,6 +20,11 @@ type Builder struct {
 	hasDefault  bool
 	defaultRaw  string
 	defaultErr  error
+	defaultFunc DefaultProvider
+	constraints Constraints
+	aliases     []string
+	redirect    string
+	redirectSet bool
 	permissions uint64
 	middleware  []Middleware
 	suggest     func(context.Context, Invocation, string) []string
@@ -68,7 +73,45 @@ func (b *Builder) Default(value any) *Builder {
 	next := *b
 	next.optional = true
 	next.hasDefault = true
+	next.defaultFunc = nil
 	next.defaultRaw, next.defaultErr = defaultInput(value)
+	return &next
+}
+
+// DefaultFrom computes a raw default at invocation time, only when omitted.
+func (b *Builder) DefaultFrom(provider DefaultProvider) *Builder {
+	next := *b
+	next.optional = true
+	next.hasDefault = false
+	next.defaultRaw = ""
+	next.defaultErr = nil
+	next.defaultFunc = provider
+	if provider == nil {
+		next.defaultErr = fmt.Errorf("%w: nil default provider", ErrInvalid)
+	}
+	return &next
+}
+
+// Constrain sets the argument's reusable constraints.
+func (b *Builder) Constrain(constraints Constraints) *Builder {
+	next := *b
+	next.constraints = constraints
+	return &next
+}
+
+// Alias adds alternate full literal paths for this executable command.
+// Aliases on the final literal are inherited by its argument chain.
+func (b *Builder) Alias(paths ...string) *Builder {
+	next := *b
+	next.aliases = slices.Concat(b.aliases, paths)
+	return &next
+}
+
+// Redirect forwards this literal leaf to another full executable path.
+func (b *Builder) Redirect(path string) *Builder {
+	next := *b
+	next.redirect = path
+	next.redirectSet = true
 	return &next
 }
 
@@ -178,6 +221,7 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 	d := parent
 	d.RequiredPermissions |= b.permissions
 	d.Middleware = slices.Concat(parent.Middleware, b.middleware)
+	d.Aliases = slices.Concat(parent.Aliases, b.aliases)
 
 	if b.defaultErr != nil {
 		return fmt.Errorf("argument %q: %w", b.name, b.defaultErr)
@@ -193,10 +237,15 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 			Optional:     b.optional,
 			HasDefault:   b.hasDefault,
 			DefaultValue: b.defaultRaw,
+			DefaultFunc:  b.defaultFunc,
+			Constraints:  b.constraints,
 		}})
 	} else {
-		if b.optional || b.hasDefault {
+		if b.optional || b.hasDefault || b.defaultFunc != nil || b.constraints.configured {
 			return fmt.Errorf("%w: optional/default modifiers require an argument, not literal %q", ErrInvalid, b.name)
+		}
+		if len(parent.Aliases) != 0 {
+			return fmt.Errorf("%w: aliases belong to executable paths, not branches", ErrInvalid)
 		}
 		if len(parent.Arguments) != 0 {
 			return fmt.Errorf("%w: literal %q cannot follow an argument", ErrInvalid, b.name)
@@ -216,12 +265,19 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 		}
 	}
 
-	if b.handler != nil {
+	if b.redirectSet {
+		if b.isArgument || b.handler != nil || len(b.children) != 0 || b.redirect == "" {
+			return fmt.Errorf("%w: redirect requires a literal leaf and a target path", ErrInvalid)
+		}
+		d.RedirectTo = b.redirect
+	}
+
+	if b.handler != nil || b.redirectSet {
 		if len(b.children) != 0 {
 			return fmt.Errorf("%w: executable node %q cannot have children", ErrInvalid, b.name)
 		}
 		d.Run = b.handler
-		if err := validate(d); err != nil {
+		if err := validateDeclaration(d); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 		*definitions = append(*definitions, d)
@@ -253,17 +309,21 @@ func flattenBuilder(b *Builder, parent Definition, definitions *[]Definition) er
 func validatePaths(definitions []Definition) error {
 	paths := make(map[string]struct{}, len(definitions))
 	for _, d := range definitions {
-		if err := validate(d); err != nil {
+		if err := validateDeclaration(d); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
-		if _, exists := paths[d.Path]; exists {
-			return fmt.Errorf("%w: duplicate command path %q", ErrInvalid, d.Path)
+		for _, path := range append([]string{d.Path}, d.Aliases...) {
+			if err := validatePath(path); err != nil {
+				return err
+			}
+			if _, exists := paths[path]; exists {
+				return fmt.Errorf("%w: duplicate command path %q", ErrInvalid, path)
+			}
+			paths[path] = struct{}{}
 		}
-		paths[d.Path] = struct{}{}
 	}
 
-	for _, d := range definitions {
-		path := d.Path
+	for path := range paths {
 		for {
 			index := strings.LastIndexByte(path, ' ')
 			if index < 0 {

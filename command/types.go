@@ -40,6 +40,8 @@ type Argument struct {
 	Optional     bool
 	HasDefault   bool
 	DefaultValue string
+	DefaultFunc  DefaultProvider
+	Constraints  Constraints
 
 	// Suggest overrides type-level autocomplete. It must be safe for concurrent use.
 	Suggest func(context.Context, Invocation, string) []string
@@ -56,6 +58,8 @@ type AttachmentID string
 // Invocation contains the caller's identity and validated command arguments.
 type Invocation struct {
 	Path        string
+	// InvokedPath is the original alias or redirect path, if any.
+	InvokedPath string
 	UserID      string
 	GuildID     string
 	ChannelID   string
@@ -77,6 +81,8 @@ type Definition struct {
 	RequiredPermissions uint64
 	Middleware          []Middleware
 	Run                 Handler
+	Aliases             []string
+	RedirectTo          string
 }
 
 // Module contributes commands and global middleware. Dependencies must already

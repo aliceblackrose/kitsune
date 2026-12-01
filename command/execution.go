@@ -24,6 +24,7 @@ func execute(ctx context.Context, s *snapshot, inv Invocation, raw map[string]st
 		return "", ErrDenied
 	}
 
+	inv = canonicalInvocation(inv, d)
 	values, err := parseArguments(ctx, inv, d.Arguments, raw)
 	if err != nil {
 		return "", err

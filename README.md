@@ -188,6 +188,54 @@ pre-filled in the Discord UI.
 Raw definitions use `Optional: true`, `HasDefault: true`, and
 `DefaultValue: "raw input"`.
 
+## Aliases and redirects
+
+```go
+command.Literal("ping").DescribedAs("Ping").Alias("pong").Executes(ping)
+command.Literal("status").Redirect("ping")
+```
+
+Aliases are complete executable paths (for a subcommand, use e.g. "server repeat").
+Place them on the final literal or its argument chain. Redirects target executable
+paths, including aliases and other redirects, across installed modules. Both
+inherit the target argument schema, permissions, and middleware. Redirects may
+add permissions and middleware but cannot weaken target policy. Global middleware
+runs once. Handlers and callbacks receive the canonical `Invocation.Path` and
+the original `Invocation.InvokedPath`. Cycles, missing targets, collisions and
+unloading still-referenced targets reject the entire registry update. Whole
+subtree redirects and argument remapping are not supported.
+
+## Dynamic defaults and argument constraints
+
+```go
+command.OptionalArgument("user", command.User).
+    DescribedAs("Target user").
+    DefaultFrom(func(ctx context.Context, inv command.Invocation) (string, error) {
+        return inv.UserID, nil
+    })
+
+command.OptionalArgument("amount", command.Integer).
+    DescribedAs("Amount").
+    Default(5).
+    Constrain((command.Constraints{}).IntegerBetween(1, 10))
+```
+
+Dynamic defaults run only for omitted arguments, after authorization, with
+caller context and a shallow copy of earlier parsed values. Errors abort
+execution. Static defaults and dynamic defaults are mutually exclusive; the
+last builder modifier wins. Constraints support inclusive integer and number
+ranges, Unicode string length, Go regular expressions, and contextual
+`ValidateWith(func(context.Context, Invocation, any) error)` on parsed values.
+All supplied/default values are validated. Static primitive defaults are
+checked at build time; custom validators and dynamic defaults run at invocation.
+String autocomplete filters out candidates violating primitive constraints.
+Discord receives representable numeric and length bounds; regex, custom
+validators, and limits not representable by DiscordGo (including a zero
+maximum) remain server-side.
+
+The built-in module demonstrates `/pong` (alias), `/status` (redirect), and
+`/kitsune greet` (default user is the caller, message length 1–100).
+
 ## Add a module using raw definitions
 
 ```go
@@ -211,7 +259,7 @@ The same command can be invoked with `ExecuteText(ctx, invocation, "utility gree
 ## Initial scope and limitations
 
 - Modules are statically linked Go values, with runtime install/replace/uninstall of those values; there is no dynamic binary plugin loader or sandbox.
-- Supports one to three literal path segments, required and optional arguments, defaults, native Discord option kinds and string autocomplete. No redirects, arbitrary Brigadier grammar, or prefix-message Discord adapter yet.
+- Supports one to three literal path segments, required and optional arguments, defaults, native Discord option kinds and string autocomplete. No subtree redirects, arbitrary Brigadier grammar, or prefix-message Discord adapter yet.
 - Slash command registration is explicit via Adapter.Sync. It upserts current names without deleting unrelated commands; removed commands must be removed separately in Discord. Re-run Sync after a runtime module change. Discord registration is not transactional with local snapshot publication.
 - All slash replies are ephemeral. Authorization is enforced at invocation, not command discovery.
 - Keep suggestion providers fast (Discord's interaction acknowledgement deadline applies); handlers should honor cancellation and avoid unbounded work. The adapter passes cooperative deadlines (30 seconds for execution and 2 seconds for autocomplete); callbacks must honor context cancellation.

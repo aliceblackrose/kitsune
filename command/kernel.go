@@ -88,6 +88,7 @@ func (k *Kernel) Definitions() []Definition {
 
 func cloneDefinition(d Definition) Definition {
 	d.Arguments = slices.Clone(d.Arguments)
+	d.Aliases = slices.Clone(d.Aliases)
 	d.Middleware = slices.Clone(d.Middleware)
 	return d
 }

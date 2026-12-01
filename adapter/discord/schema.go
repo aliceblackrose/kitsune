@@ -118,14 +118,35 @@ func argumentOptions(args []command.Argument) []*discordgo.ApplicationCommandOpt
 			kind = discordgo.ApplicationCommandOptionAttachment
 		}
 
-		options = append(options, &discordgo.ApplicationCommandOption{
+		option := &discordgo.ApplicationCommandOption{
 			Name:         arg.Name,
 			Description:  arg.Description,
 			Type:         kind,
 			Required:     !arg.Optional,
 			Autocomplete: arg.HasSuggestions(),
-		})
+		}
+		applyConstraints(option, arg.Constraints)
+		options = append(options, option)
 	}
 
 	return options
+}
+
+func applyConstraints(option *discordgo.ApplicationCommandOption, constraints command.Constraints) {
+	// Discord represents numeric bounds with floats. Do not round int64
+	// restrictions or send out-of-range limits to the API.
+	const safe = 1<<53 - 1
+	if min, max, ok := constraints.IntegerBounds(); ok && min >= -safe && max <= safe {
+		value := float64(min)
+		option.MinValue = &value
+		option.MaxValue = float64(max)
+	}
+	if min, max, ok := constraints.NumberBounds(); ok && min >= -safe && max <= safe {
+		option.MinValue = &min
+		option.MaxValue = max
+	}
+	if min, max, ok := constraints.LengthBounds(); ok && max <= 6000 {
+		option.MinLength = &min
+		option.MaxLength = max
+	}
 }

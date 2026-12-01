@@ -38,11 +38,21 @@ func validate(d Definition) error {
 			return fmt.Errorf("required argument %q follows an optional argument in %s", arg.Name, d.Path)
 		}
 		optionalSeen = optionalSeen || arg.Optional
+		if err := arg.Constraints.validateKind(arg.InputKind()); err != nil {
+			return fmt.Errorf("argument %q: %w", arg.Name, err)
+		}
+		if arg.DefaultFunc != nil && (!arg.Optional || arg.HasDefault) {
+			return fmt.Errorf("invalid dynamic default on %q", arg.Name)
+		}
 		if arg.HasDefault {
 			if !arg.Optional {
 				return fmt.Errorf("default on required argument %q in %s", arg.Name, d.Path)
 			}
-			if _, err := parsePrimitive(arg.Name, arg.InputKind(), arg.DefaultValue); err != nil {
+			primitive, err := parsePrimitive(arg.Name, arg.InputKind(), arg.DefaultValue)
+			if err == nil {
+				err = arg.Constraints.checkPrimitive(primitive)
+			}
+			if err != nil {
 				return fmt.Errorf("invalid default for %q in %s: %w", arg.Name, d.Path, err)
 			}
 		}
@@ -93,10 +103,23 @@ func parseArguments(ctx context.Context, inv Invocation, args []Argument, raw ma
 			if !arg.Optional {
 				return nil, fmt.Errorf("%w: missing %s", ErrInvalid, arg.Name)
 			}
-			if !arg.HasDefault {
+			switch {
+			case arg.DefaultFunc != nil:
+				var err error
+				defaultInv := inv
+				defaultInv.Values = maps.Clone(values)
+				value, err = arg.DefaultFunc(ctx, defaultInv)
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if err != nil {
+					return nil, fmt.Errorf("default for %s: %w", arg.Name, err)
+				}
+			case arg.HasDefault:
+				value = arg.DefaultValue
+			default:
 				continue
 			}
-			value = arg.DefaultValue
 		}
 
 		// Give custom parsers a shallow copy of earlier validated arguments.
@@ -112,12 +135,18 @@ func parseArguments(ctx context.Context, inv Invocation, args []Argument, raw ma
 
 func parseArgument(ctx context.Context, inv Invocation, arg Argument, value string, previous map[string]any) (any, error) {
 	primitive, err := parsePrimitive(arg.Name, arg.InputKind(), value)
-	if err != nil || !arg.Type.configured {
-		return primitive, err
+	if err != nil {
+		return nil, err
+	}
+	if err := arg.Constraints.checkPrimitive(primitive); err != nil {
+		return nil, fmt.Errorf("argument %s: %w", arg.Name, err)
 	}
 
 	inv.Values = maps.Clone(previous)
-	parsed, err := arg.Type.parse(ctx, inv, value)
+	parsed := primitive
+	if arg.Type.configured {
+		parsed, err = arg.Type.parse(ctx, inv, value)
+	}
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, contextErr
 	}
@@ -127,7 +156,16 @@ func parseArgument(ctx context.Context, inv Invocation, arg Argument, value stri
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, arg.Name, err)
 	}
-	return parsed, nil
+	if arg.Constraints.validator != nil {
+		inv.Values = maps.Clone(previous)
+		if err := arg.Constraints.validator(ctx, inv, parsed); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("%w: %s: %w", ErrInvalid, arg.Name, err)
+		}
+	}
+	return parsed, ctx.Err()
 }
 
 func parsePrimitive(name string, kind Kind, value string) (any, error) {

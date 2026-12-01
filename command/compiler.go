@@ -46,12 +46,15 @@ func compile(modules map[string]Module) (*snapshot, error) {
 		}
 	}
 
+	definitions, err := resolveDefinitions(ordered)
+	if err != nil {
+		return nil, err
+	}
+
 	s := newSnapshot()
-	for _, m := range ordered {
-		for _, d := range m.Commands {
-			if err := s.add(d, global); err != nil {
-				return nil, fmt.Errorf("module %q: %w", m.ID, err)
-			}
+	for _, d := range definitions {
+		if err := s.add(d, global); err != nil {
+			return nil, err
 		}
 	}
 
